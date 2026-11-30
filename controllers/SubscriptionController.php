@@ -12,10 +12,12 @@ class SubscriptionController
 
         $users = $this->model->getUsers();
         if (empty($users)) {
-            throw new RuntimeException("В базе нет пользователей. Выполните database.sql.");
+            $newId = $this->model->createUser('default_player', 'player@example.com');
+            $_SESSION['user_id'] = $newId;
+            $users = $this->model->getUsers();
         }
 
-        if (!isset($_SESSION['user_id'])) {
+        if (!isset($_SESSION['user_id']) || $this->findUser($users, (int)$_SESSION['user_id']) === null) {
             $_SESSION['user_id'] = (int)$users[0]['id'];
         }
 
@@ -44,21 +46,12 @@ class SubscriptionController
             return;
         }
 
-        $plans = $this->model->getPlansWithServices();
-        $userSubs = $this->model->getUserSubscriptions($currentUserId);
-        $activeServiceCodes = [];
-        foreach ($userSubs as $sub) {
-            if (!empty($sub['is_currently_active'])) {
-                $activeServiceCodes[$sub['service_code']] = true;
-            }
-        }
-
+        $servicesCatalog = $this->model->getCatalogByService($currentUserId);
         $this->render('catalog', [
             'page' => 'catalog',
             'users' => $users,
             'currentUser' => $currentUser,
-            'plans' => $plans,
-            'activeServiceCodes' => $activeServiceCodes,
+            'servicesCatalog' => $servicesCatalog,
             'flash' => $flash,
             'flashError' => $flashError,
         ]);
@@ -75,37 +68,58 @@ class SubscriptionController
                     $newUserId = (int)($_POST['user_id'] ?? 0);
                     $users = $this->model->getUsers();
                     if ($this->findUser($users, $newUserId) === null) {
-                        throw new RuntimeException("Пользователь не найден");
+                        throw new RuntimeException("Аккаунт не найден.");
                     }
                     $_SESSION['user_id'] = $newUserId;
-                    $_SESSION['flash'] = "Переключили активного пользователя.";
+                    $_SESSION['flash'] = "Переключили активный аккаунт.";
                     $this->redirect($_POST['return_to'] ?? '?page=catalog');
                     break;
 
-                case 'subscribe':
-                    $planId = (int)($_POST['plan_id'] ?? 0);
+                case 'create_user':
+                    $username = (string)($_POST['username'] ?? '');
+                    $email = (string)($_POST['email'] ?? '');
+                    $createdId = $this->model->createUser($username, $email);
+                    $_SESSION['user_id'] = $createdId;
+                    $_SESSION['flash'] = "Создан аккаунт «{$username}» и выполнен вход.";
+                    $this->redirect('?page=subscriptions');
+                    break;
+
+                case 'delete_user':
+                    $targetUserId = (int)($_POST['user_id'] ?? 0);
+                    $this->model->deleteUser($targetUserId);
+                    if ($targetUserId === $userId) {
+                        $remaining = $this->model->getUsers();
+                        $_SESSION['user_id'] = (int)$remaining[0]['id'];
+                    }
+                    $_SESSION['flash'] = "Аккаунт #{$targetUserId} удалён.";
+                    $this->redirect('?page=subscriptions');
+                    break;
+
+                case 'purchase':
+                    $tierId = (int)($_POST['tier_id'] ?? 0);
+                    $durationId = (int)($_POST['duration_id'] ?? 0);
                     $autoRenew = isset($_POST['auto_renew']);
-                    $subId = $this->model->subscribe($userId, $planId, $autoRenew);
-                    $_SESSION['flash'] = "Подписка #{$subId} оформлена и активирована.";
+                    $subId = $this->model->purchaseSubscription($userId, $tierId, $durationId, $autoRenew);
+                    $_SESSION['flash'] = "Подписка #{$subId} активирована.";
                     $this->redirect('?page=subscriptions');
                     break;
 
                 case 'renew':
                     $subId = (int)($_POST['subscription_id'] ?? 0);
-                    $this->model->renew($subId, $userId);
+                    $this->model->renewSubscription($subId, $userId);
                     $_SESSION['flash'] = "Подписка #{$subId} продлена.";
                     $this->redirect('?page=subscriptions');
                     break;
 
                 case 'cancel':
                     $subId = (int)($_POST['subscription_id'] ?? 0);
-                    $this->model->cancel($subId, $userId);
-                    $_SESSION['flash'] = "Подписка #{$subId} отменена, автопродление отключено.";
+                    $this->model->cancelSubscription($subId, $userId);
+                    $_SESSION['flash'] = "Подписка #{$subId} отменена.";
                     $this->redirect('?page=subscriptions');
                     break;
 
                 default:
-                    throw new RuntimeException("Неизвестное действие");
+                    throw new RuntimeException("Неизвестное действие.");
             }
         } catch (Throwable $e) {
             $_SESSION['flash_error'] = $e->getMessage();
