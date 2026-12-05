@@ -348,6 +348,11 @@ ul.feature-list li {
     font-size: 0.82rem;
 }
 
+.btn-switch {
+    background: #059669;
+    color: #fff;
+}
+
 .badge {
     padding: 3px 9px;
     border-radius: 999px;

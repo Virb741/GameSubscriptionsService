@@ -15,8 +15,8 @@
                 $durations = $tier['durations'];
                 $firstDur = $durations[0] ?? null;
                 $btnClass = match ($tier['button_state']) {
-                    'upgrade' => 'btn btn-upgrade',
-                    'owned', 'locked' => 'btn btn-disabled',
+                    'switch' => 'btn btn-switch',
+                    'owned' => 'btn btn-disabled',
                     default => 'btn btn-primary',
                 };
                 ?>

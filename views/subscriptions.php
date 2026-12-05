@@ -3,7 +3,7 @@
 /** @var array $currentUser */
 ?>
 <h1>Мои подписки — <?= htmlspecialchars($currentUser['username']) ?></h1>
-<p class="subtitle">Продление доступно только для действующих активных подписок.</p>
+<p class="subtitle">Продление доступно только для действующих и просроченных подписок (кроме отменённых).</p>
 
 <?php if (empty($subscriptions)): ?>
     <div class="empty-box">
@@ -19,7 +19,6 @@
                 <th>Игра / Сервис</th>
                 <th>Подписка</th>
                 <th>Срок</th>
-                <th>Статус</th>
                 <th>Доступ</th>
                 <th>Окончание</th>
                 <th>Действия</th>
@@ -36,7 +35,6 @@
                     <td><?= htmlspecialchars($sub['service_name']) ?></td>
                     <td><?= htmlspecialchars($sub['tier_title']) ?></td>
                     <td><?= htmlspecialchars($sub['duration_label']) ?></td>
-                    <td><?= htmlspecialchars($sub['status']) ?></td>
                     <td>
                         <?php if ($isActive): ?>
                             <span class="badge badge-active">Активна</span>
@@ -56,7 +54,7 @@
                                 <input type="hidden" name="action" value="renew">
                                 <input type="hidden" name="subscription_id" value="<?= (int)$sub['id'] ?>">
                                 <button type="submit" class="btn btn-secondary">
-                                    Продлить (<?= number_format((float)$sub['renew_price'], 0, '.', ' ') ?> ₽)
+                                    Продлить (+<?= number_format((float)$sub['renew_price'], 0, '.', ' ') ?> ₽)
                                 </button>
                             </form>
                         <?php else: ?>

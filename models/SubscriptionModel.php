@@ -203,15 +203,16 @@ class SubscriptionModel
                     }
                 }
 
+                // Состояния кнопки:
+                // 'owned'     -> уже куплена и активна (серая, некликабельная)
+                // 'switch'    -> по сервису уже есть активная подписка ("Сменить план")
+                // 'subscribe' -> активной подписки на сервис нет ("Оформить подписку")
                 if (!empty($ownedTierIds[$tId])) {
                     $buttonState = 'owned';
                     $buttonLabel = 'Оформлена';
-                } elseif ($userMaxRank > $rank) {
-                    $buttonState = 'locked';
-                    $buttonLabel = 'Недоступно (есть старшая)';
-                } elseif ($userMaxRank > 0 && $rank > $userMaxRank) {
-                    $buttonState = 'upgrade';
-                    $buttonLabel = 'Улучшить подписку';
+                } elseif ($userMaxRank > 0) {
+                    $buttonState = 'switch';
+                    $buttonLabel = 'Сменить план';
                 } else {
                     $buttonState = 'subscribe';
                     $buttonLabel = 'Оформить подписку';
@@ -226,7 +227,7 @@ class SubscriptionModel
                     'durations' => $durationsByTier[$tId] ?? [],
                     'button_state' => $buttonState,
                     'button_label' => $buttonLabel,
-                    'disabled' => in_array($buttonState, ['owned', 'locked'], true),
+                    'disabled' => $buttonState === 'owned',
                 ];
             }
 
@@ -250,8 +251,8 @@ class SubscriptionModel
                 sub.status,
                 sub.auto_renew,
                 sub.paid_price,
-                sub.starts_at,
-                sub.expires_at,
+                TO_CHAR(sub.starts_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD') AS starts_at,
+                TO_CHAR(sub.expires_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD') AS expires_at,
                 t.id AS tier_id,
                 t.title AS tier_title,
                 t.tier_rank,
@@ -340,9 +341,6 @@ class SubscriptionModel
 
                 if ($actTierId === $tierId) {
                     throw new RuntimeException("Эта подписка уже оформлена и активна.");
-                }
-                if ($actRank > $targetRank) {
-                    throw new RuntimeException("У вас уже оформлена более старшая подписка на этот сервис.");
                 }
             }
 
