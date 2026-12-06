@@ -31,6 +31,7 @@
 ```bash
 git clone https://github.com/Virb741/GameSubscriptionsService.git
 cd GameSubscriptionsService
+```
 
 ### Первый запуск / сборка
 
