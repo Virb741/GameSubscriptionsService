@@ -43,17 +43,28 @@ class SubscriptionModel
         return (int)$stmt->fetchColumn();
     }
 
+    // ИСПРАВЛЕНИЕ: объединение проверки количества аккаунтов и удаление в транзакцию
     public function deleteUser(int $userId): void
     {
-        $count = (int)$this->db->query("SELECT COUNT(*) FROM users")->fetchColumn();
-        if ($count <= 1) {
-            throw new RuntimeException("Нельзя удалить последний аккаунт в системе.");
-        }
+        $this->db->beginTransaction();
+        try {
+            $lockedIds = $this->db->query("SELECT id FROM users ORDER BY id FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN);
+            if (count($lockedIds) <= 1) {
+                throw new RuntimeException("Нельзя удалить последний аккаунт в системе.");
+            }
 
-        $stmt = $this->db->prepare("DELETE FROM users WHERE id = :id");
-        $stmt->execute(['id' => $userId]);
-        if ($stmt->rowCount() === 0) {
-            throw new RuntimeException("Аккаунт не найден.");
+            $stmt = $this->db->prepare("DELETE FROM users WHERE id = :id");
+            $stmt->execute(['id' => $userId]);
+            if ($stmt->rowCount() === 0) {
+                throw new RuntimeException("Аккаунт не найден.");
+            }
+
+            $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
         }
     }
 
@@ -400,63 +411,97 @@ class SubscriptionModel
 
     public function renewSubscription(int $subscriptionId, int $userId): void
     {
-        $sql = "
-            SELECT
-                sub.id,
-                sub.status,
-                sub.expires_at,
-                d.duration_days,
-                d.monthly_price,
-                d.discount_percent
-            FROM subscriptions sub
-            JOIN tier_durations d ON d.id = sub.duration_id
-            WHERE sub.id = :id AND sub.user_id = :user_id
-        ";
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([
-            'id' => $subscriptionId,
-            'user_id' => $userId,
-        ]);
-        $sub = $stmt->fetch();
+        $this->db->beginTransaction();
+        try {
+            $sql = "
+                SELECT
+                    sub.id,
+                    sub.status,
+                    sub.expires_at,
+                    t.service_id,
+                    d.duration_days,
+                    d.monthly_price,
+                    d.discount_percent
+                FROM subscriptions sub
+                JOIN subscription_tiers t ON t.id = sub.tier_id
+                JOIN tier_durations d ON d.id = sub.duration_id
+                WHERE sub.id = :id AND sub.user_id = :user_id
+                FOR UPDATE OF sub
+            ";
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([
+                'id' => $subscriptionId,
+                'user_id' => $userId,
+            ]);
+            $sub = $stmt->fetch();
 
-        if (!$sub) {
-            throw new RuntimeException("Подписка не найдена.");
-        }
+            if (!$sub) {
+                throw new RuntimeException("Подписка не найдена.");
+            }
 
-        if ($sub['status'] === 'cancelled') {
-            throw new RuntimeException("Отменённую подписку продлить нельзя.");
-        }
+            if ($sub['status'] === 'cancelled') {
+                throw new RuntimeException("Отменённую подписку продлить нельзя.");
+            }
 
-        $days = (int)$sub['duration_days'];
-        $renewPrice = $this->calculateFinalPrice(
-            (float)$sub['monthly_price'],
-            $days,
-            (int)$sub['discount_percent']
-        );
+            // ИСПРАВЛЕНИЕ: перед продлением проверка на наличие подписки на этот сервис
+            $stmtConflict = $this->db->prepare("
+                SELECT 1
+                FROM subscriptions s
+                JOIN subscription_tiers t ON t.id = s.tier_id
+                WHERE s.user_id = :user_id
+                  AND t.service_id = :service_id
+                  AND s.id <> :sub_id
+                  AND s.status = 'active'
+                  AND s.expires_at > NOW()
+                LIMIT 1
+            ");
+            $stmtConflict->execute([
+                'user_id' => $userId,
+                'service_id' => (int)$sub['service_id'],
+                'sub_id' => $subscriptionId,
+            ]);
+            if ($stmtConflict->fetchColumn() !== false) {
+                throw new RuntimeException("Нельзя продлить подписку: по этому сервису уже действует другая активная подписка.");
+            }
 
-        $update = $this->db->prepare("
-            UPDATE subscriptions
-            SET
-                status = 'active',
-                paid_price = paid_price + :renew_price,
-                expires_at = GREATEST(expires_at, NOW()) + (:days || ' days')::interval
-            WHERE id = :id
-              AND user_id = :user_id
-              AND status <> 'cancelled'
-        ");
-        $update->execute([
-            'renew_price' => $renewPrice,
-            'days' => $days,
-            'id' => $subscriptionId,
-            'user_id' => $userId,
-        ]);
+            $days = (int)$sub['duration_days'];
+            $renewPrice = $this->calculateFinalPrice(
+                (float)$sub['monthly_price'],
+                $days,
+                (int)$sub['discount_percent']
+            );
 
-        if ($update->rowCount() === 0) {
-            throw new RuntimeException("Не удалось продлить подписку.");
+            $update = $this->db->prepare("
+                UPDATE subscriptions
+                SET
+                    status = 'active',
+                    paid_price = paid_price + :renew_price,
+                    expires_at = GREATEST(expires_at, NOW()) + (:days || ' days')::interval
+                WHERE id = :id
+                  AND user_id = :user_id
+                  AND status <> 'cancelled'
+            ");
+            $update->execute([
+                'renew_price' => $renewPrice,
+                'days' => $days,
+                'id' => $subscriptionId,
+                'user_id' => $userId,
+            ]);
+
+            if ($update->rowCount() === 0) {
+                throw new RuntimeException("Не удалось продлить подписку.");
+            }
+
+            $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
         }
     }
     
-    public function cancelSubscription(int $subscriptionId, int $userId): void
+    public function cancelSubscription(int $subscriptionId, int $userId): bool
     {
         $stmt = $this->db->prepare("
             UPDATE subscriptions
@@ -467,5 +512,8 @@ class SubscriptionModel
             'id' => $subscriptionId,
             'user_id' => $userId,
         ]);
+
+        // ИСПРАВЛЕНИЕ: возвращаем bool (обновилась ли строка), чтобы контроллер понимал, что произошло
+        return $stmt->rowCount() > 0;
     }
 }

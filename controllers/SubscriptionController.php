@@ -113,8 +113,12 @@ class SubscriptionController
 
                 case 'cancel':
                     $subId = (int)($_POST['subscription_id'] ?? 0);
-                    $this->model->cancelSubscription($subId, $userId);
-                    $_SESSION['flash'] = "Подписка #{$subId} отменена.";
+                    // ИСПРАВЛЕНИЕ: получение результата отмены и оповещение результата
+                    if ($this->model->cancelSubscription($subId, $userId)) {
+                        $_SESSION['flash'] = "Подписка #{$subId} отменена.";
+                    } else {
+                        $_SESSION['flash_error'] = "Подписка #{$subId} не отменена: она уже неактивна или не найдена.";
+                    }
                     $this->redirect('?page=subscriptions');
                     break;
 

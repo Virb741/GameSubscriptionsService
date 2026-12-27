@@ -42,6 +42,12 @@ docker compose up -d --build
 ### Остановка контейнеров
 
 ```bash
+docker compose down
+```
+
+### Остановка с удалением данных БД
+
+```bash
 docker compose down -v
 ```
 

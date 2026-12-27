@@ -42,8 +42,9 @@ $returnTo = '?page=' . urlencode($page);
 
                 <button type="button" class="btn btn-primary btn-sm" id="openCreateAccountBtn">Создать новый</button>
 
+                <!-- ИСПРАВЛЕНИЕ: Убираем подстановку логина внутрь inline-JS строки confirm() и передаём имя через data-username -->
                 <?php if (count($users) > 1): ?>
-                    <form method="post" class="inline-form" style="margin:0;" onsubmit="return confirm('Удалить аккаунт <?= htmlspecialchars($currentUser['username']) ?> и все его подписки?');">
+                    <form method="post" class="inline-form delete-user-form" style="margin:0;" data-username="<?= htmlspecialchars((string)$currentUser['username'], ENT_QUOTES, 'UTF-8') ?>">
                         <input type="hidden" name="action" value="delete_user">
                         <input type="hidden" name="user_id" value="<?= (int)$currentUser['id'] ?>">
                         <input type="hidden" name="return_to" value="<?= htmlspecialchars($returnTo) ?>">
@@ -101,6 +102,17 @@ $returnTo = '?page=' . urlencode($page);
         createForm.reset();
         setCreateOpen(false);
     });
+
+    // ИСПРАВЛЕНИЕ: Безопасно запрашивает подтверждение удаления аккаунта через window.confirm по логину из data-username и отменяет отправку формы при отказе
+    const deleteForm = document.querySelector('.delete-user-form');
+    if (deleteForm) {
+        deleteForm.addEventListener('submit', (event) => {
+            const username = deleteForm.dataset.username || '';
+            if (!window.confirm(`Удалить аккаунт ${username} и все его подписки?`)) {
+                event.preventDefault();
+            }
+        });
+    }
 })();
 </script>
 </body>
